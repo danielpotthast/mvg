@@ -1,22 +1,24 @@
 """Support for departure information for public transport in Munich."""
 from __future__ import annotations
 
-from copy import deepcopy
-from datetime import datetime
 import logging
+from copy import deepcopy
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant.components.sensor import PLATFORM_SCHEMA, SensorEntity
 from homeassistant.components.sensor.const import SensorStateClass
 from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
 from homeassistant.const import CONF_NAME, UnitOfTime
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv, issue_registry as ir
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import PlatformNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_DESTINATIONS,
@@ -25,6 +27,7 @@ from .const import (
     CONF_PRODUCTS,
     CONF_STATION,
     CONF_TIMEOFFSET,
+    DEFAULT_NUMBER,
     DOMAIN,
 )
 from .coordinator import MvgDataUpdateCoordinator
@@ -34,6 +37,8 @@ _LOGGER = logging.getLogger(__name__)
 CONF_NEXT_DEPARTURE = "nextdeparture"
 
 NONE_ICON = "mdi:clock"
+
+IMPORT_FAILURE_REASONS = ("cannot_connect", "invalid_station")
 
 ATTRIBUTION = "Data provided by mvg.de"
 
@@ -61,22 +66,51 @@ async def async_setup_platform(
     discovery_info: DiscoveryInfoType | None = None,
 ) -> None:
     """Import the legacy YAML configuration as config entries."""
+    all_imported = True
+    retry_import = False
     for nextdeparture in config[CONF_NEXT_DEPARTURE]:
-        hass.async_create_task(
-            hass.config_entries.flow.async_init(
-                DOMAIN, context={"source": SOURCE_IMPORT}, data=nextdeparture
-            )
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_IMPORT}, data=nextdeparture
         )
+        station = nextdeparture[CONF_STATION]
+        failed_reason = (
+            result["reason"]
+            if result["type"] is FlowResultType.ABORT
+            and result["reason"] != "already_configured"
+            else None
+        )
+        for reason in IMPORT_FAILURE_REASONS:
+            issue_id = f"deprecated_yaml_import_issue_{reason}_{station}"
+            if reason != failed_reason:
+                ir.async_delete_issue(hass, DOMAIN, issue_id)
+                continue
+            ir.async_create_issue(
+                hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=f"deprecated_yaml_import_issue_{reason}",
+                translation_placeholders={"station": station},
+            )
+        if failed_reason is not None:
+            all_imported = False
+            retry_import |= failed_reason == "cannot_connect"
 
-    ir.async_create_issue(
-        hass,
-        DOMAIN,
-        "deprecated_yaml",
-        breaks_in_ha_version=None,
-        is_fixable=False,
-        severity=ir.IssueSeverity.WARNING,
-        translation_key="deprecated_yaml",
-    )
+    if all_imported:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            "deprecated_yaml",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="deprecated_yaml",
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, "deprecated_yaml")
+
+    if retry_import:
+        raise PlatformNotReady("Could not connect to MVG to import YAML stations")
 
 
 async def async_setup_entry(
@@ -89,17 +123,9 @@ async def async_setup_entry(
 
 
 def _get_minutes_until_departure(departure_time: int) -> int:
-    """Calculate the time difference in minutes between the current time and a given departure time.
-    Args:
-        departure_time: Unix timestamp of the departure time, in seconds.
-    Returns:
-        The time difference in minutes, as a float.
-    """
-    current_time = datetime.now()
-    departure_datetime = datetime.fromtimestamp(departure_time)
-    time_difference = (departure_datetime - current_time).total_seconds()
-    minutes_difference = int(time_difference / 60.0)
-    return minutes_difference
+    """Return the minutes until departure, rounded down."""
+    time_difference = departure_time - dt_util.utcnow().timestamp()
+    return int(time_difference // 60)
 
 
 def _filter_departures(
@@ -108,6 +134,7 @@ def _filter_departures(
     lines: list[str],
     products: list[str] | None,
     timeoffset: int,
+    number: int,
 ) -> list[dict[str, Any]]:
     """Filter and shape raw departures according to the entity's options."""
     filtered: list[dict[str, Any]] = []
@@ -128,6 +155,8 @@ def _filter_departures(
         nextdep = {k: departure.get(k, "") for k in ("destination", "line", "type", "cancelled", "icon", "platform")}
         nextdep["time_in_mins"] = time_to_departure
         filtered.append(nextdep)
+        if len(filtered) >= number:
+            break
 
     return filtered
 
@@ -158,6 +187,7 @@ class MVGSensor(CoordinatorEntity[MvgDataUpdateCoordinator], SensorEntity):
             options.get(CONF_LINES, [""]),
             options.get(CONF_PRODUCTS),
             options.get(CONF_TIMEOFFSET, 0),
+            options.get(CONF_NUMBER, DEFAULT_NUMBER),
         )
         self._messages = self.coordinator.data.messages
 
@@ -183,7 +213,7 @@ class MVGSensor(CoordinatorEntity[MvgDataUpdateCoordinator], SensorEntity):
         """Icon to use in the frontend, if any."""
         if not self._departures:
             return NONE_ICON
-        return self._departures[0]["icon"]
+        return self._departures[0]["icon"] or NONE_ICON
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
