@@ -8,8 +8,18 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
-from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig
-from mvg import MvgApi, TransportType
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+)
+
+from mvg import MvgApi, MvgApiError, TransportType
 
 from .const import (
     CONF_DESTINATIONS,
@@ -23,23 +33,38 @@ from .const import (
     DEFAULT_DESTINATIONS,
     DEFAULT_LINES,
     DEFAULT_NUMBER,
-    DEFAULT_PRODUCTS,
     DEFAULT_TIMEOFFSET,
     DOMAIN,
 )
 
 ALL_PRODUCTS = [product.value[0] for product in TransportType.all()]
 
+# Product names of older mvg versions that are now plain buses.
+LEGACY_PRODUCTS = {
+    "ExpressBus": TransportType.BUS.value[0],
+    "Nachteule": TransportType.BUS.value[0],
+}
 
-def _csv_to_list(value: str) -> list[str]:
-    """Convert a comma-separated string to a list, matching the legacy YAML behavior."""
-    items = [item.strip() for item in value.split(",")]
-    return items if items else [""]
+MAX_STATION_MATCHES = 25
+
+PRODUCTS_SELECTOR = SelectSelector(
+    SelectSelectorConfig(options=ALL_PRODUCTS, multiple=True)
+)
+MULTI_TEXT_SELECTOR = TextSelector(TextSelectorConfig(multiple=True))
 
 
-def _list_to_csv(value: list[str] | None) -> str:
-    """Convert a list back to a comma-separated string for form pre-fill."""
-    return ", ".join(value) if value else ""
+def _clean_list(values: list[str] | None, default: list[str]) -> list[str]:
+    """Drop empty values, falling back to the default for an empty list."""
+    cleaned = [value.strip() for value in values or [] if value.strip()]
+    return cleaned or default
+
+
+def _migrate_products(products: list[str] | None) -> list[str] | None:
+    """Map legacy product names onto current transport types."""
+    if not products:
+        return None
+    migrated = {LEGACY_PRODUCTS.get(product, product) for product in products}
+    return [product for product in ALL_PRODUCTS if product in migrated] or None
 
 
 class MvgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -47,55 +72,128 @@ class MvgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
-        """Handle the initial step: search for a station."""
+    def __init__(self) -> None:
+        """Initialize the config flow."""
+        self._matches: dict[str, dict[str, Any]] = {}
+        self._name: str | None = None
+        self._products: list[str] = []
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Search for a station and pick the modes of transport."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            station = await MvgApi.station_async(user_input[CONF_STATION])
-            if station is None:
+            search_term = user_input[CONF_STATION].strip().lower()
+            if not search_term:
                 errors["base"] = "invalid_station"
             else:
-                await self.async_set_unique_id(station["id"])
-                self._abort_if_unique_id_configured()
-                return self.async_create_entry(
-                    title=user_input.get(CONF_NAME) or station["name"],
-                    data={
-                        CONF_STATION_ID: station["id"],
-                        CONF_STATION_NAME: station["name"],
-                    },
-                )
+                try:
+                    all_stations = await MvgApi.stations_async(
+                        session=async_get_clientsession(self.hass)
+                    )
+                except MvgApiError:
+                    errors["base"] = "cannot_connect"
+                else:
+                    matches = sorted(
+                        (
+                            station
+                            for station in all_stations
+                            if search_term in station["name"].lower()
+                        ),
+                        key=lambda station: station["name"],
+                    )[:MAX_STATION_MATCHES]
+                    if not matches:
+                        errors["base"] = "invalid_station"
+                    else:
+                        self._matches = {station["id"]: station for station in matches}
+                        self._name = user_input.get(CONF_NAME)
+                        self._products = user_input.get(CONF_PRODUCTS, [])
+                        return await self.async_step_select()
 
         schema = vol.Schema(
             {
                 vol.Required(CONF_STATION): str,
                 vol.Optional(CONF_NAME): str,
+                vol.Optional(CONF_PRODUCTS, default=list): PRODUCTS_SELECTOR,
             }
         )
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(schema, user_input),
+            errors=errors,
+        )
 
-    async def async_step_import(self, import_data: dict[str, Any]) -> config_entries.ConfigFlowResult:
+    async def async_step_select(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """Let the user pick the exact station from the search matches."""
+        if user_input is not None:
+            station = self._matches[user_input[CONF_STATION_ID]]
+            await self.async_set_unique_id(station["id"])
+            self._abort_if_unique_id_configured()
+            return self.async_create_entry(
+                title=self._name or station["name"],
+                data={
+                    CONF_STATION_ID: station["id"],
+                    CONF_STATION_NAME: station["name"],
+                },
+                options={CONF_PRODUCTS: self._products or None},
+            )
+
+        return self.async_show_form(
+            step_id="select",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_STATION_ID): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                SelectOptionDict(
+                                    value=station["id"],
+                                    label=f"{station['name']} ({station['place']})"
+                                    if station.get("place")
+                                    else station["name"],
+                                )
+                                for station in self._matches.values()
+                            ],
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_import(
+        self, import_data: dict[str, Any]
+    ) -> config_entries.ConfigFlowResult:
         """Import a single `nextdeparture` entry from YAML configuration."""
-        station = await MvgApi.station_async(import_data[CONF_STATION])
+        try:
+            station = await MvgApi.station_async(
+                import_data[CONF_STATION], session=async_get_clientsession(self.hass)
+            )
+        except MvgApiError:
+            return self.async_abort(reason="cannot_connect")
         if station is None:
             return self.async_abort(reason="invalid_station")
 
         await self.async_set_unique_id(station["id"])
         self._abort_if_unique_id_configured()
 
-        options = {
-            CONF_DESTINATIONS: import_data.get(CONF_DESTINATIONS, DEFAULT_DESTINATIONS),
-            CONF_LINES: import_data.get(CONF_LINES, DEFAULT_LINES),
-            CONF_PRODUCTS: import_data.get(CONF_PRODUCTS, DEFAULT_PRODUCTS),
-            CONF_TIMEOFFSET: import_data.get(CONF_TIMEOFFSET, DEFAULT_TIMEOFFSET),
-            CONF_NUMBER: import_data.get(CONF_NUMBER, DEFAULT_NUMBER),
-        }
         return self.async_create_entry(
             title=import_data.get(CONF_NAME) or station["name"],
             data={
                 CONF_STATION_ID: station["id"],
                 CONF_STATION_NAME: station["name"],
             },
-            options=options,
+            options={
+                CONF_DESTINATIONS: _clean_list(
+                    import_data.get(CONF_DESTINATIONS), DEFAULT_DESTINATIONS
+                ),
+                CONF_LINES: _clean_list(import_data.get(CONF_LINES), DEFAULT_LINES),
+                CONF_PRODUCTS: _migrate_products(import_data.get(CONF_PRODUCTS)),
+                CONF_TIMEOFFSET: import_data.get(CONF_TIMEOFFSET, DEFAULT_TIMEOFFSET),
+                CONF_NUMBER: import_data.get(CONF_NUMBER, DEFAULT_NUMBER),
+            },
         )
 
     @staticmethod
@@ -110,43 +208,46 @@ class MvgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class MvgOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle MVG options: destinations, lines, products, timeoffset and number."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
         """Manage the options."""
         if user_input is not None:
-            options = {
-                CONF_DESTINATIONS: _csv_to_list(user_input[CONF_DESTINATIONS]),
-                CONF_LINES: _csv_to_list(user_input[CONF_LINES]),
-                CONF_PRODUCTS: user_input.get(CONF_PRODUCTS) or None,
-                CONF_TIMEOFFSET: user_input[CONF_TIMEOFFSET],
-                CONF_NUMBER: user_input[CONF_NUMBER],
-            }
-            return self.async_create_entry(data=options)
+            return self.async_create_entry(
+                data={
+                    CONF_DESTINATIONS: _clean_list(
+                        user_input.get(CONF_DESTINATIONS), DEFAULT_DESTINATIONS
+                    ),
+                    CONF_LINES: _clean_list(user_input.get(CONF_LINES), DEFAULT_LINES),
+                    CONF_PRODUCTS: user_input.get(CONF_PRODUCTS) or None,
+                    CONF_TIMEOFFSET: user_input[CONF_TIMEOFFSET],
+                    CONF_NUMBER: user_input[CONF_NUMBER],
+                }
+            )
 
         current = self.config_entry.options
         schema = vol.Schema(
             {
                 vol.Optional(
                     CONF_DESTINATIONS,
-                    default=_list_to_csv(current.get(CONF_DESTINATIONS, DEFAULT_DESTINATIONS)),
-                ): str,
+                    default=_clean_list(current.get(CONF_DESTINATIONS), []),
+                ): MULTI_TEXT_SELECTOR,
                 vol.Optional(
                     CONF_LINES,
-                    default=_list_to_csv(current.get(CONF_LINES, DEFAULT_LINES)),
-                ): str,
+                    default=_clean_list(current.get(CONF_LINES), []),
+                ): MULTI_TEXT_SELECTOR,
                 vol.Optional(
                     CONF_PRODUCTS,
                     default=current.get(CONF_PRODUCTS) or [],
-                ): SelectSelector(
-                    SelectSelectorConfig(options=ALL_PRODUCTS, multiple=True)
-                ),
+                ): PRODUCTS_SELECTOR,
                 vol.Optional(
                     CONF_TIMEOFFSET,
                     default=current.get(CONF_TIMEOFFSET, DEFAULT_TIMEOFFSET),
-                ): int,
+                ): cv.positive_int,
                 vol.Optional(
                     CONF_NUMBER,
                     default=current.get(CONF_NUMBER, DEFAULT_NUMBER),
-                ): int,
+                ): vol.All(cv.positive_int, vol.Range(min=1)),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)

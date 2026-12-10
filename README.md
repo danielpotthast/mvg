@@ -16,61 +16,60 @@ I've copied and adapted the code from [fellnerse](https://github.com/fellnerse)�
 
 ## Setup
 
-Add the integration via **Settings → Devices & Services → Add Integration → MVG** and search for your station. Destinations, lines, modes of transport, time offset and number of departures can be adjusted afterwards via the integration's **Configure** options.
+1. Go to **Settings > Devices & services > Add integration** and select **MVG**.
+2. Search for your station or stop, for example `Hauptbahnhof`. Optionally give the sensor a name and pick the modes of transport (all modes if none are selected).
+3. If several stations match, select the right one from the list.
 
-## Configuration via YAML (deprecated)
+Each station is added as its own entry. A station can only be added once.
 
-Configuring via `configuration.yaml` is deprecated but still supported for migration: existing entries are automatically imported as UI config entries on startup, after which the YAML block can be removed.
+## Options
 
-To enable this sensor via YAML, add the following lines to your `configuration.yaml` file:
+Select **Configure** on an entry to change its options:
+
+- **Destinations:** Only include departures heading to one of these final stops, for example `Feldmoching`. Leave empty for all destinations.
+- **Lines:** Only include departures of these lines, for example `U2` or `N41`. Leave empty for all lines.
+- **Modes of transport:** `Bahn`, `S-Bahn`, `U-Bahn`, `Tram`, `Bus`, `Regionalbus` and `Schiff`. All modes if none are selected.
+- **Time offset (minutes):** Do not show departures leaving sooner than this. Useful if it takes you a few minutes to get to the stop. Defaults to `0`.
+- **Number of departures:** How many upcoming departures are stored in the `departures` attribute. Defaults to `5`.
+
+## Sensor
+
+The state is the number of minutes until the next matching departure. The attributes contain the details of that departure (`line`, `destination`, `type`, `platform`, `cancelled`, `time_in_mins`), a `departures` list with all upcoming departures up to the configured number, and a `messages` list with current incident messages.
+
+For example, the minutes until the second departure (this requires **Number of departures** to be at least `2`):
+
+```jinja2
+{{ state_attr('sensor.hauptbahnhof', 'departures')[1].time_in_mins }}
+```
+
+## Migrating from YAML
+
+Configuring this integration in `configuration.yaml` is deprecated. Existing YAML configurations like the one below are imported automatically when Home Assistant starts:
 
 ```yaml
-# Example configuration.yaml entry
 sensor:
   - platform: mvg
     nextdeparture:
-     - station: STATION_OR_STOP_NAME
+      - station: Hauptbahnhof
+        name: Hbf
+        destinations: ['Messestadt Ost', 'Erding']
+        products: ['S-Bahn', 'U-Bahn']
+        timeoffset: 2
+      - station: Sendlinger Tor
+        lines: ['U2', 'U8']
+        number: 5
 ```
 
-### Configuration Variables
-- `station` (string, required):<br>
-  Name of the stop or station. Visit [the MVG live web site](https://www.mvg.de/meinhalt.html) to find valid names. Be aware, that not all data of interest might be available (i.e., bus departure-times in Haar).
-- `destinations` (list, optional):<br>
-  description: One or multiple final stop names, e.g., 'Feldmoching' or ['Feldmoching','Harthof']. This can be used to only consider a particular direction of travel.
-- `lines` (list, optional):<br>
-  description: One or more line numbers, e.g., 'U2' or ['U2','U8','N41'].
-- `products` (list, optional):<br>
-  One or more modes of transport (default: all 5 modes ['U-Bahn', 'Tram', 'Bus', 'S-Bahn', 'Nachteule'])
-- `timeoffset` (integer, optional, default: 0):<br>
-  Do not display departures leaving sooner than this number of minutes. Useful if you are a couple of minutes away from the stop.
-- `number` (integer, optional, default: 1):<br>
-  Store a list of departures in the attribute "departures". If you set this parameter to 3, the next three departures will be stored.
-- `name` (string, optional):<br>
-  You can customize the name of the sensor, which defaults to the station name.
+- Each `nextdeparture` entry becomes its own entry with the same options.
+- Once everything has been imported, a repair issue tells you that the YAML block can be removed.
+- If a station cannot be found, a repair issue asks you to remove that entry and add the station via the UI instead.
+- If the MVG service cannot be reached, the import is retried automatically. Keep the YAML configuration until it succeeds.
+- The former product names `ExpressBus` and `Nachteule` are mapped to `Bus`.
 
-## Examples
+## Development
 
-### Full configuration
-
-The example below shows a full configuration with three sensors that showcase the various configuration options.
-
-```yaml
-# Example configuration.yaml entry
-sensor:
-  - platform: mvg
-    nextdeparture:
-     - station: Hauptbahnhof
-       name: Hbf
-       destinations: ['Messestadt Ost','Erding']
-       products: ['S-Bahn','U-Bahn']
-       timeoffset: 2
-     - station: Sendlinger Tor
-       lines: ['U2','U8']
-       number: 5
-     - station: Scheidplatz
-       products: ['U-Bahn']
+```bash
+uv venv --python 3.14 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+.venv/bin/python -m pytest
 ```
-
-The first sensor will return S-Bahn and U-Bahn departures to Messestadt Ost or Erding that are at least 2 minutes away.
-The second sensor returns U2 and U8 departures from Sendlinger Tor and stores a total of 5 departures in attributes. To retrieve the time until the second departure, you would use `state_attr('sensor.ENTITY_NAME', 'departures')[1].time_in_mins`.
-The third sensor returns all U-Bahn trains from Scheidplatz.

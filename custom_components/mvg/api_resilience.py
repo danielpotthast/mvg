@@ -13,7 +13,8 @@ import logging
 import random
 import re
 import time
-from typing import Any, Callable, Coroutine, TypeVar
+from collections.abc import Callable, Coroutine
+from typing import Any, TypeVar
 
 from mvg import MvgApiError
 

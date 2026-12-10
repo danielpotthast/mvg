@@ -21,4 +21,7 @@ DEFAULT_PRODUCTS: list[str] | None = None
 DEFAULT_TIMEOFFSET = 0
 DEFAULT_NUMBER = 5
 
+# Departures to request when filtering locally by destination or line.
+MAX_DEPARTURES = 100
+
 SCAN_INTERVAL = timedelta(seconds=30)
