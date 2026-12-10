@@ -8,6 +8,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import SelectSelector, SelectSelectorConfig
 from mvg import MvgApi, TransportType
 
@@ -51,7 +52,9 @@ class MvgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle the initial step: search for a station."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            station = await MvgApi.station_async(user_input[CONF_STATION])
+            station = await MvgApi.station_async(
+                user_input[CONF_STATION], session=async_get_clientsession(self.hass)
+            )
             if station is None:
                 errors["base"] = "invalid_station"
             else:
@@ -75,7 +78,9 @@ class MvgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_import(self, import_data: dict[str, Any]) -> config_entries.ConfigFlowResult:
         """Import a single `nextdeparture` entry from YAML configuration."""
-        station = await MvgApi.station_async(import_data[CONF_STATION])
+        station = await MvgApi.station_async(
+            import_data[CONF_STATION], session=async_get_clientsession(self.hass)
+        )
         if station is None:
             return self.async_abort(reason="invalid_station")
 
