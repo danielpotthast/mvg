@@ -154,6 +154,22 @@ def test_rate_limit_backoff_doubles_up_to_the_cap(clock):
     assert cooldowns == [60.0, 120.0, 240.0, 480.0, 600.0, 600.0]
 
 
+def test_rate_limit_log_states_the_actual_cooldown(clock, caplog):
+    logged = []
+    for _ in range(2):
+        caplog.clear()
+        with pytest.raises(MvgApiError):
+            _run(_factory(_http_error(509)))
+        [record] = [r for r in caplog.records if r.levelname == "WARNING"]
+        logged.append(record.getMessage())
+        clock.now = api_resilience._rate_limited_until
+
+    assert logged == [
+        "MVG API rate limit hit, backing off for 60 seconds",
+        "MVG API rate limit hit, backing off for 120 seconds",
+    ]
+
+
 def test_success_resets_the_rate_limit_backoff(clock):
     with pytest.raises(MvgApiError):
         _run(_factory(_http_error(509)))
