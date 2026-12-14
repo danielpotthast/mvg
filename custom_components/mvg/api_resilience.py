@@ -68,11 +68,10 @@ async def call_with_resilience(
             status = _extract_status_code(exc)
 
             if status == RATE_LIMIT_STATUS:
-                _rate_limited_until = time.monotonic() + _rate_limit_backoff
-                _rate_limit_backoff = min(_rate_limit_backoff * 2, _MAX_BACKOFF)
-                _LOGGER.warning(
-                    "MVG API rate limit hit, backing off for %.0f seconds", _rate_limit_backoff
-                )
+                cooldown = _rate_limit_backoff
+                _rate_limited_until = time.monotonic() + cooldown
+                _rate_limit_backoff = min(cooldown * 2, _MAX_BACKOFF)
+                _LOGGER.warning("MVG API rate limit hit, backing off for %.0f seconds", cooldown)
                 raise
 
             if (status in RETRYABLE_STATUSES or status is None) and attempt < max_retries:
