@@ -11,6 +11,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from mvg import MvgApiError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.mvg.config_flow import MAX_STATION_MATCHES
 from custom_components.mvg.const import (
     CONF_DESTINATIONS,
     CONF_LINES,
@@ -102,6 +103,31 @@ async def test_multiple_matches_offers_a_choice(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == OTHER_STATION["name"]
+
+
+@pytest.mark.usefixtures("mock_setup_entry")
+async def test_munich_stations_are_offered_first(
+    hass: HomeAssistant, mvg_api: dict[str, AsyncMock]
+) -> None:
+    """Test the match limit never hides Munich behind other places."""
+    others = [
+        {"id": f"other:{index}", "name": f"A{index:02}, Marienplatz", "place": "Other"}
+        for index in range(MAX_STATION_MATCHES + 5)
+    ]
+    munich = {"id": "de:09162:2", "name": "Marienplatz", "place": "München"}
+    mvg_api["stations_async"].return_value = [*others, munich]
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={CONF_STATION: "Marienplatz"}
+    )
+    options = result["data_schema"].schema[CONF_STATION_ID].config["options"]
+    assert [option["value"] for option in options] == [
+        munich["id"],
+        *(station["id"] for station in others[: MAX_STATION_MATCHES - 1]),
+    ]
 
 
 @pytest.mark.parametrize(

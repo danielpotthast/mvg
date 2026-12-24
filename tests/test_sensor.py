@@ -25,7 +25,7 @@ from custom_components.mvg.const import (
     CONF_PRODUCTS,
     CONF_TIMEOFFSET,
     DOMAIN,
-    MAX_DEPARTURES,
+    MIN_REQUESTED_DEPARTURES,
     SCAN_INTERVAL,
 )
 from custom_components.mvg.sensor import PLATFORM_SCHEMA, async_setup_platform
@@ -76,19 +76,21 @@ async def test_sensor(hass: HomeAssistant, config_entry: MockConfigEntry) -> Non
 @pytest.mark.parametrize(
     ("options", "limit", "expected_minutes"),
     [
-        pytest.param({CONF_NUMBER: 2}, 2, [4, 5], id="no_local_filters"),
+        pytest.param(
+            {CONF_NUMBER: 2}, MIN_REQUESTED_DEPARTURES, [4, 5], id="no_local_filters"
+        ),
         pytest.param(
             {CONF_NUMBER: 2, CONF_DESTINATIONS: ["Feldmoching"]},
-            MAX_DEPARTURES,
+            MIN_REQUESTED_DEPARTURES,
             [4, 6],
             id="destination",
         ),
         pytest.param(
-            {CONF_NUMBER: 2, CONF_LINES: ["U2"]}, MAX_DEPARTURES, [4, 6], id="line"
+            {CONF_NUMBER: 2, CONF_LINES: ["U2"]}, MIN_REQUESTED_DEPARTURES, [4, 6], id="line"
         ),
         pytest.param(
             {CONF_NUMBER: 3, CONF_DESTINATIONS: ["Feldmoching"], CONF_LINES: ["U2"]},
-            MAX_DEPARTURES,
+            MIN_REQUESTED_DEPARTURES,
             [4, 6, 9],
             id="destination_and_line",
         ),
@@ -99,7 +101,10 @@ async def test_sensor(hass: HomeAssistant, config_entry: MockConfigEntry) -> Non
             id="number_above_max",
         ),
         pytest.param(
-            {CONF_NUMBER: 2, CONF_TIMEOFFSET: 5}, 2, [5, 6], id="timeoffset"
+            {CONF_NUMBER: 2, CONF_TIMEOFFSET: 5},
+            MIN_REQUESTED_DEPARTURES,
+            [5, 6],
+            id="timeoffset",
         ),
     ],
 )
@@ -131,6 +136,27 @@ async def test_sensor_options(
     assert [
         departure["time_in_mins"] for departure in state.attributes["departures"]
     ] == expected_minutes
+
+
+async def test_departed_trains_do_not_reduce_the_number(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mvg_api: dict[str, AsyncMock],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test just departed trains in the API answer are replaced."""
+    freezer.move_to("2026-08-19 12:00:00+00:00")
+    departures = [make_departure(minutes) for minutes in (-0.75, -0.75, 1, 2, 3)]
+    mvg_api["departures_async"].side_effect = lambda **kwargs: departures[
+        : kwargs["limit"]
+    ]
+    await setup_integration(hass, config_entry, {CONF_NUMBER: 2})
+
+    state = hass.states.get(TEST_ENTITY_ID)
+    assert state is not None
+    assert [
+        departure["time_in_mins"] for departure in state.attributes["departures"]
+    ] == [1, 2]
 
 
 @pytest.mark.parametrize(
@@ -233,13 +259,13 @@ async def test_options_update_reloads_entry(
 ) -> None:
     """Test changed options are applied by reloading the entry."""
     await setup_integration(hass, config_entry)
-    assert mvg_api["departures_async"].call_args.kwargs["limit"] == 5
+    assert mvg_api["departures_async"].call_args.kwargs["offset"] == 0
 
-    hass.config_entries.async_update_entry(config_entry, options={CONF_NUMBER: 3})
+    hass.config_entries.async_update_entry(config_entry, options={CONF_TIMEOFFSET: 3})
     await hass.async_block_till_done()
 
     assert config_entry.state is ConfigEntryState.LOADED
-    assert mvg_api["departures_async"].call_args.kwargs["limit"] == 3
+    assert mvg_api["departures_async"].call_args.kwargs["offset"] == 3
 
 
 def _import_issues(

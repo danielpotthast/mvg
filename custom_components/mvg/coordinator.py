@@ -15,7 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from mvg import MvgApi, TransportType
 
 from .api_resilience import call_with_resilience
-from .const import DOMAIN, MAX_DEPARTURES, SCAN_INTERVAL
+from .const import DOMAIN, MIN_REQUESTED_DEPARTURES, SCAN_INTERVAL
 from .messages import fetch_incident_messages
 
 _LOGGER = logging.getLogger(__name__)
@@ -40,7 +40,6 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
         timeoffset: int,
         number: int,
         products: list[str] | None,
-        has_local_filters: bool = False,
     ) -> None:
         """Initialize the coordinator."""
         super().__init__(
@@ -53,7 +52,7 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
         self._session = async_get_clientsession(hass)
         self._station_id = station_id
         self._timeoffset = timeoffset
-        self._limit = max(MAX_DEPARTURES, number) if has_local_filters else number
+        self._limit = max(MIN_REQUESTED_DEPARTURES, number)
         self._transport_types = (
             [product for product in TransportType if product.value[0] in products]
             if products

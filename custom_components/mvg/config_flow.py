@@ -47,6 +47,9 @@ LEGACY_PRODUCTS = {
 
 MAX_STATION_MATCHES = 25
 
+# Listed first, so the match limit never hides them.
+PREFERRED_PLACE = "München"
+
 PRODUCTS_SELECTOR = SelectSelector(
     SelectSelectorConfig(options=ALL_PRODUCTS, multiple=True)
 )
@@ -101,7 +104,10 @@ class MvgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             for station in all_stations
                             if search_term in station["name"].lower()
                         ),
-                        key=lambda station: station["name"],
+                        key=lambda station: (
+                            station.get("place") != PREFERRED_PLACE,
+                            station["name"],
+                        ),
                     )[:MAX_STATION_MATCHES]
                     if not matches:
                         errors["base"] = "invalid_station"
