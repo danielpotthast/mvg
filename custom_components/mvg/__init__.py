@@ -30,6 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[MvgDataUpdat
     lines = options.get(CONF_LINES, DEFAULT_LINES)
     coordinator = MvgDataUpdateCoordinator(
         hass,
+        entry,
         entry.data[CONF_STATION_ID],
         options.get(CONF_TIMEOFFSET, DEFAULT_TIMEOFFSET),
         options.get(CONF_NUMBER, DEFAULT_NUMBER),

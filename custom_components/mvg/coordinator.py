@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -34,6 +35,7 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
     def __init__(
         self,
         hass: HomeAssistant,
+        config_entry: ConfigEntry,
         station_id: str,
         timeoffset: int,
         number: int,
@@ -41,7 +43,14 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
         has_local_filters: bool = False,
     ) -> None:
         """Initialize the coordinator."""
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=SCAN_INTERVAL)
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=config_entry,
+            name=DOMAIN,
+            update_interval=SCAN_INTERVAL,
+        )
+        self._session = async_get_clientsession(hass)
         self._station_id = station_id
         self._timeoffset = timeoffset
         self._limit = max(MAX_DEPARTURES, number) if has_local_filters else number
@@ -60,7 +69,6 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
         (no fallback data available) fails the whole update.
         """
         previous = self.data
-        session = async_get_clientsession(self.hass)
 
         departures_result, messages_result = await asyncio.gather(
             call_with_resilience(
@@ -69,10 +77,10 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
                     limit=self._limit,
                     offset=self._timeoffset,
                     transport_types=self._transport_types,
-                    session=session,
+                    session=self._session,
                 )
             ),
-            call_with_resilience(lambda: fetch_incident_messages(session)),
+            call_with_resilience(lambda: fetch_incident_messages(self._session)),
             return_exceptions=True,
         )
 

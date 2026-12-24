@@ -31,6 +31,7 @@ async def fetch_incident_messages(
 ) -> list[dict[str, Any]]:
     """Retrieve a list of all incident messages.
 
+    :param session: the client session used for the call
     :raises MvgApiError: raised on communication failure or unexpected result
     :return: a list of incident messages as dictionary
     """
