@@ -11,10 +11,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
 from mvg import MvgApi, TransportType
 
 from .api_resilience import call_with_resilience
-from .const import DOMAIN, SCAN_INTERVAL
+from .const import DOMAIN, MIN_REQUESTED_DEPARTURES, SCAN_INTERVAL
 from .messages import fetch_incident_messages
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
         self._session = async_get_clientsession(hass)
         self._station_id = station_id
         self._timeoffset = timeoffset
-        self._number = number
+        self._limit = max(MIN_REQUESTED_DEPARTURES, number)
         self._transport_types = (
             [product for product in TransportType if product.value[0] in products]
             if products
@@ -72,7 +73,7 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
             call_with_resilience(
                 lambda: MvgApi.departures_async(
                     station_id=self._station_id,
-                    limit=self._number,
+                    limit=self._limit,
                     offset=self._timeoffset,
                     transport_types=self._transport_types,
                     session=self._session,

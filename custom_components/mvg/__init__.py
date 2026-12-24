@@ -21,13 +21,14 @@ PLATFORMS = [Platform.SENSOR]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[MvgDataUpdateCoordinator]) -> bool:
     """Set up MVG from a config entry."""
+    options = entry.options
     coordinator = MvgDataUpdateCoordinator(
         hass,
         entry,
         entry.data[CONF_STATION_ID],
-        entry.options.get(CONF_TIMEOFFSET, DEFAULT_TIMEOFFSET),
-        entry.options.get(CONF_NUMBER, DEFAULT_NUMBER),
-        entry.options.get(CONF_PRODUCTS),
+        options.get(CONF_TIMEOFFSET, DEFAULT_TIMEOFFSET),
+        options.get(CONF_NUMBER, DEFAULT_NUMBER),
+        options.get(CONF_PRODUCTS),
     )
     await coordinator.async_config_entry_first_refresh()
 

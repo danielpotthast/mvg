@@ -6,15 +6,25 @@
         "description": "Suche nach einer Station oder Haltestelle im Münchner Verkehrsnetz.",
         "data": {
           "station": "Station",
-          "name": "Name"
+          "name": "Name",
+          "products": "Verkehrsmittel (alle, wenn keins ausgewählt)"
+        }
+      },
+      "select": {
+        "title": "Station auswählen",
+        "description": "Wähle die Station aus den Suchergebnissen aus.",
+        "data": {
+          "station_id": "Station"
         }
       }
     },
     "error": {
-      "invalid_station": "Station konnte nicht gefunden werden."
+      "cannot_connect": "Verbindung zum MVG-Dienst fehlgeschlagen.",
+      "invalid_station": "Keine Station passt zu deiner Suche."
     },
     "abort": {
       "already_configured": "Diese Station ist bereits konfiguriert.",
+      "cannot_connect": "Verbindung zum MVG-Dienst fehlgeschlagen.",
       "invalid_station": "Station konnte nicht gefunden werden."
     }
   },
@@ -22,9 +32,9 @@
     "step": {
       "init": {
         "data": {
-          "destinations": "Ziele (kommagetrennt)",
-          "lines": "Linien (kommagetrennt)",
-          "products": "Verkehrsmittel",
+          "destinations": "Ziele",
+          "lines": "Linien",
+          "products": "Verkehrsmittel (alle, wenn keins ausgewählt)",
           "timeoffset": "Zeitversatz (Minuten)",
           "number": "Anzahl Abfahrten"
         }
@@ -35,6 +45,14 @@
     "deprecated_yaml": {
       "title": "Die YAML-Konfiguration der MVG-Integration ist veraltet",
       "description": "MVG-Stationen aus der `configuration.yaml` wurden automatisch als Config Entries importiert. Der Block `sensor: - platform: mvg` kann jetzt aus der `configuration.yaml` entfernt werden."
+    },
+    "deprecated_yaml_import_issue_cannot_connect": {
+      "title": "Die MVG-YAML-Konfiguration für \"{station}\" konnte nicht importiert werden",
+      "description": "Beim Import der MVG-Station \"{station}\" aus der `configuration.yaml` war der MVG-Dienst nicht erreichbar. Home Assistant versucht es automatisch erneut. Behalte die YAML-Konfiguration, bis der Import geklappt hat."
+    },
+    "deprecated_yaml_import_issue_invalid_station": {
+      "title": "Die MVG-YAML-Konfiguration für \"{station}\" konnte nicht importiert werden",
+      "description": "Beim Import der MVG-Station \"{station}\" aus der `configuration.yaml` wurde die Station nicht gefunden. Entferne diesen Eintrag aus der `configuration.yaml` und füge die Station stattdessen über die UI hinzu."
     }
   }
 }

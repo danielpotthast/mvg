@@ -21,4 +21,7 @@ DEFAULT_PRODUCTS: list[str] | None = None
 DEFAULT_TIMEOFFSET = 0
 DEFAULT_NUMBER = 5
 
+# Spare departures, as departed or filtered ones are dropped locally.
+MIN_REQUESTED_DEPARTURES = 100
+
 SCAN_INTERVAL = timedelta(seconds=30)

@@ -6,15 +6,25 @@
         "description": "Search for a station or stop in the Munich public transport network.",
         "data": {
           "station": "Station",
-          "name": "Name"
+          "name": "Name",
+          "products": "Modes of transport (all if none selected)"
+        }
+      },
+      "select": {
+        "title": "Select station",
+        "description": "Select the station to add from the search results.",
+        "data": {
+          "station_id": "Station"
         }
       }
     },
     "error": {
-      "invalid_station": "Station could not be found."
+      "cannot_connect": "Failed to connect to the MVG service.",
+      "invalid_station": "No station matched your search."
     },
     "abort": {
       "already_configured": "This station is already configured.",
+      "cannot_connect": "Failed to connect to the MVG service.",
       "invalid_station": "Station could not be found."
     }
   },
@@ -22,9 +32,9 @@
     "step": {
       "init": {
         "data": {
-          "destinations": "Destinations (comma-separated)",
-          "lines": "Lines (comma-separated)",
-          "products": "Modes of transport",
+          "destinations": "Destinations",
+          "lines": "Lines",
+          "products": "Modes of transport (all if none selected)",
           "timeoffset": "Time offset (minutes)",
           "number": "Number of departures"
         }
@@ -35,6 +45,14 @@
     "deprecated_yaml": {
       "title": "The MVG YAML configuration is deprecated",
       "description": "MVG stations configured in `configuration.yaml` have been imported automatically as config entries. You can now remove the `sensor: - platform: mvg` block from `configuration.yaml`."
+    },
+    "deprecated_yaml_import_issue_cannot_connect": {
+      "title": "The MVG YAML configuration for \"{station}\" could not be imported",
+      "description": "While importing the MVG station \"{station}\" from `configuration.yaml`, the MVG service could not be reached. Home Assistant will retry automatically. Keep the YAML configuration until the import succeeds."
+    },
+    "deprecated_yaml_import_issue_invalid_station": {
+      "title": "The MVG YAML configuration for \"{station}\" could not be imported",
+      "description": "While importing the MVG station \"{station}\" from `configuration.yaml`, the station could not be found. Remove this entry from `configuration.yaml` and add the station via the UI instead."
     }
   }
 }

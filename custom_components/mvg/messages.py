@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import aiohttp
+
 from mvg import MvgApiError, TransportType
 
 MESSAGES_URL = "https://www.mvg.de/api/bgw-pt/v3/messages"
@@ -25,7 +26,9 @@ def _transport_type_value(name: str) -> tuple[str, str]:
         return UNKNOWN_TRANSPORT_TYPE
 
 
-async def fetch_incident_messages(session: aiohttp.ClientSession) -> list[dict[str, Any]]:
+async def fetch_incident_messages(
+    session: aiohttp.ClientSession,
+) -> list[dict[str, Any]]:
     """Retrieve a list of all incident messages.
 
     :param session: the client session used for the call
