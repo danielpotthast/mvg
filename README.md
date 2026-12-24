@@ -8,17 +8,25 @@
 
 # HACS-Plugin: MVG
 
-The `mvg` sensor will give you the departure time of the next bus, tram, subway, or train at the next station or stop in the Munich public transport network. Additional details such as the line number and destination are present in the attributes, including a `messages` attribute with current incidents affecting the station's lines.
+The `mvg` sensor will give you the departure time of the next bus, tram, subway, or train at the next station or stop in the Munich public transport network. Additional details such as the line number and destination are present in the attributes, including a `messages` attribute with the current incidents in the MVG network.
 
 ## Credits
 
-I've copied and adapted the code from [fellnerse](https://github.com/fellnerse)’s [PR](https://github.com/home-assistant/core/pull/97271). Departures, stations and incident messages are fetched using the [mvg](https://pypi.org/project/mvg/) PyPI package.
+I've copied and adapted the code from [fellnerse](https://github.com/fellnerse)’s [PR](https://github.com/home-assistant/core/pull/97271). Departures and stations are fetched using the [mvg](https://pypi.org/project/mvg/) PyPI package, incident messages directly from the MVG API.
+
+## Installation
+
+The integration requires Home Assistant 2024.12 or later and is installed as a custom repository in [HACS](https://hacs.xyz/):
+
+1. Open HACS, select **Custom repositories** in the three-dot menu and add `https://github.com/danielpotthast/mvg` with the type **Integration**.
+2. Search for **MVG** in HACS and download it.
+3. Restart Home Assistant.
 
 ## Setup
 
 1. Go to **Settings > Devices & services > Add integration** and select **MVG**.
 2. Search for your station or stop, for example `Hauptbahnhof`. Optionally give the sensor a name and pick the modes of transport (all modes if none are selected).
-3. If several stations match, select the right one from the list.
+3. Select the right station from the list. Stations in Munich are listed first. At most 25 matches are shown, so use a more specific search term if yours is missing.
 
 Each station is added as its own entry. A station can only be added once.
 
@@ -34,12 +42,15 @@ Select **Configure** on an entry to change its options:
 
 ## Sensor
 
-The state is the number of minutes until the next matching departure. The attributes contain the details of that departure (`line`, `destination`, `type`, `platform`, `cancelled`, `time_in_mins`), a `departures` list with all upcoming departures up to the configured number, and a `messages` list with current incident messages.
+The state is the number of minutes until the next matching departure. The attributes contain the details of that departure (`line`, `destination`, `type`, `platform`, `cancelled`, `time_in_mins`), a `departures` list with all upcoming departures up to the configured number, and a `messages` list with the current incident messages. The messages cover the whole MVG network and are not filtered by station or line. Each one lists the affected lines in `lines`.
 
-For example, the minutes until the second departure (this requires **Number of departures** to be at least `2`):
+Without a matching departure, the state is `unknown` and these attributes are missing, including `messages`.
+
+For example, the minutes until the second departure (this requires **Number of departures** to be at least `2`). Replace `sensor.hauptbahnhof` with your entity ID, which depends on the name of the station or the name you chose:
 
 ```jinja2
-{{ state_attr('sensor.hauptbahnhof', 'departures')[1].time_in_mins }}
+{% set departures = state_attr('sensor.hauptbahnhof', 'departures') or [] %}
+{{ departures[1].time_in_mins if departures | length > 1 else 'unknown' }}
 ```
 
 ## Migrating from YAML
