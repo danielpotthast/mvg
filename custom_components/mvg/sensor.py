@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime
 import logging
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -89,17 +89,16 @@ async def async_setup_entry(
 
 
 def _get_minutes_until_departure(departure_time: int) -> int:
-    """Calculate the time difference in minutes between the current time and a given departure time.
+    """Return the whole minutes from now until a departure.
+
+    Works on unix timestamps, so it is unaffected by DST transitions.
     Args:
         departure_time: Unix timestamp of the departure time, in seconds.
     Returns:
-        The time difference in minutes, as a float.
+        The time difference in whole minutes, truncated towards zero.
+        Negative for departures in the past.
     """
-    current_time = datetime.now()
-    departure_datetime = datetime.fromtimestamp(departure_time)
-    time_difference = (departure_datetime - current_time).total_seconds()
-    minutes_difference = int(time_difference / 60.0)
-    return minutes_difference
+    return int((departure_time - time.time()) / 60.0)
 
 
 def _filter_departures(

@@ -25,14 +25,15 @@ def _transport_type_value(name: str) -> tuple[str, str]:
         return UNKNOWN_TRANSPORT_TYPE
 
 
-async def fetch_incident_messages() -> list[dict[str, Any]]:
+async def fetch_incident_messages(session: aiohttp.ClientSession) -> list[dict[str, Any]]:
     """Retrieve a list of all incident messages.
 
+    :param session: the client session used for the call
     :raises MvgApiError: raised on communication failure or unexpected result
     :return: a list of incident messages as dictionary
     """
     try:
-        async with aiohttp.ClientSession() as session, session.get(MESSAGES_URL) as resp:
+        async with session.get(MESSAGES_URL) as resp:
             if resp.status != 200:
                 raise MvgApiError(f"Bad API call: Got response ({resp.status}) from {MESSAGES_URL}")
             if resp.content_type != "application/json":

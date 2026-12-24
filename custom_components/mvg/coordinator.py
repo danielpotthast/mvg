@@ -7,7 +7,9 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from mvg import MvgApi, TransportType
 
@@ -32,13 +34,21 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
     def __init__(
         self,
         hass: HomeAssistant,
+        config_entry: ConfigEntry,
         station_id: str,
         timeoffset: int,
         number: int,
         products: list[str] | None,
     ) -> None:
         """Initialize the coordinator."""
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=SCAN_INTERVAL)
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=config_entry,
+            name=DOMAIN,
+            update_interval=SCAN_INTERVAL,
+        )
+        self._session = async_get_clientsession(hass)
         self._station_id = station_id
         self._timeoffset = timeoffset
         self._number = number
@@ -65,9 +75,10 @@ class MvgDataUpdateCoordinator(DataUpdateCoordinator[MvgData]):
                     limit=self._number,
                     offset=self._timeoffset,
                     transport_types=self._transport_types,
+                    session=self._session,
                 )
             ),
-            call_with_resilience(fetch_incident_messages),
+            call_with_resilience(lambda: fetch_incident_messages(self._session)),
             return_exceptions=True,
         )
 

@@ -23,6 +23,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[MvgDataUpdat
     """Set up MVG from a config entry."""
     coordinator = MvgDataUpdateCoordinator(
         hass,
+        entry,
         entry.data[CONF_STATION_ID],
         entry.options.get(CONF_TIMEOFFSET, DEFAULT_TIMEOFFSET),
         entry.options.get(CONF_NUMBER, DEFAULT_NUMBER),
